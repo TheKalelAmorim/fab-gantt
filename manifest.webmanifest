@@ -1,6 +1,6 @@
 {
-  "name": "Fab Gantt",
-  "short_name": "Fab Gantt",
+  "name": "Fab Calendar",
+  "short_name": "Fab Calendar",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
