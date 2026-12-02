@@ -340,6 +340,11 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
 .auth-card .note { font-size: 0.86rem; color: var(--muted); margin: 0; }
 .auth-card .ok { color: var(--c-inst); font-size: 0.86rem; margin: 0; }
 .auth-card .btn { min-height: 44px; }
+.auth-card .tip { font-size: 0.8rem; border-top: 1px solid var(--line); padding-top: 10px; }
+.acct { display: flex; flex-direction: column; gap: 12px; }
+.acct .note { font-size: 0.88rem; color: var(--muted); margin: 0; }
+.acct .ok { color: var(--c-inst); font-size: 0.88rem; margin: 0; }
+.acct input[readonly] { color: var(--muted); }
 .auth-card .link { background: none; border: 0; color: var(--muted); font-size: 0.86rem; cursor: pointer; padding: 4px; text-decoration: underline; }
 .ci-banner {
   position: fixed; z-index: 45; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
@@ -399,6 +404,7 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
       <button type="button" id="exportBtn">Export JSON</button>
       <button type="button" id="importBtn">Import JSON</button>
       <button type="button" id="clearBtn" class="danger">Clear all jobs</button>
+      <button type="button" id="acctBtn" hidden>Account &amp; password</button>
       <button type="button" id="signOutBtn" hidden>Sign out</button>
     </div>
   </div>
@@ -437,7 +443,7 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
 <div class="ci-banner" id="ciBanner" role="status" hidden><span class="t" id="ciText"></span><button class="btn ghost" id="ciLater" type="button">Later</button><button class="btn primary" id="ciStart" type="button">Start</button></div>
 <input id="importFile" type="file" accept="application/json,.json" hidden>
 <div class="auth" id="auth" hidden>
-  <form class="auth-card" id="authForm" novalidate>
+  <form class="auth-card" id="authForm" action="about:blank" target="authSink" method="post" novalidate>
     <h2>Fab Gantt</h2>
     <p class="note">Sign in to see the schedule.</p>
     <div class="f"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></div>
@@ -446,8 +452,10 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
     <p class="ok" id="authOk" hidden></p>
     <button class="btn primary" type="submit" id="authBtn">Sign in</button>
     <button class="link" type="button" id="authReset">Forgot or new password?</button>
+    <p class="note tip">On iPhone, tap <b>Save</b> when Safari offers to save your password. Next time, tap the password box and Face ID fills it in.</p>
   </form>
 </div>
+<iframe name="authSink" title="" tabindex="-1" aria-hidden="true" hidden></iframe>
 
 <script>
 (function () {
@@ -1724,18 +1732,26 @@ const AUTH_MSG = {
   "auth/invalid-credential": "Email or password is wrong.", "auth/wrong-password": "Email or password is wrong.",
   "auth/user-not-found": "Email or password is wrong.", "auth/invalid-email": "Enter a valid email.",
   "auth/missing-password": "Enter your password.", "auth/too-many-requests": "Too many tries. Wait a few minutes and try again.",
-  "auth/network-request-failed": "No connection. Check the signal and try again.", "auth/user-disabled": "This account is turned off."
+  "auth/network-request-failed": "No connection. Check the signal and try again.", "auth/user-disabled": "This account is turned off.",
+  "auth/weak-password": "Use at least 6 characters.", "auth/requires-recent-login": "For safety, sign out and back in, then try again."
 };
 function startFirebase() {
   if (!window.firebase) { setSync("off"); toast("Couldn't load the sign-in. Check the connection and reload."); return; }
   if (!firebase.apps.length) firebase.initializeApp(window.FAB_FIREBASE);
   const auth = firebase.auth(), fs = firebase.firestore();
-  const say = (id, msg) => { const el = $(id); el.textContent = msg || ""; el.hidden = !msg; };
-  $("signOutBtn").hidden = false;
+  const say = (id, msg) => { const el = $(id); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; };
+  $("signOutBtn").hidden = false; $("acctBtn").hidden = false;
+  /* A real (not script-cancelled) form submission is what tells iPhone's password
+     manager to offer Save / Update, so Face ID can fill the password next time.
+     The fields have no name attribute, so nothing is sent: it only loads about:blank
+     in a hidden frame. */
+  const handToKeychain = form => { try { HTMLFormElement.prototype.submit.call(form); } catch (e) {} };
+  let saveOnSignIn = false;
   auth.onAuthStateChanged(user => {
     stopFirebaseSync();
     if (user) {
-      $("auth").hidden = true; $("authPass").value = "";
+      if (saveOnSignIn) { saveOnSignIn = false; handToKeychain($("authForm")); }
+      $("auth").hidden = true; setTimeout(() => { $("authPass").value = ""; }, 600);
       setSync("connecting");
       sdb = fbAdapter(fs);
       subscribe(); subscribeCheckin();
@@ -1748,9 +1764,9 @@ function startFirebase() {
     say("authErr", ""); say("authOk", "");
     const email = $("authEmail").value.trim(), pass = $("authPass").value;
     if (!email) { say("authErr", "Enter your email."); return; }
-    $("authBtn").disabled = true;
+    $("authBtn").disabled = true; saveOnSignIn = true;
     auth.signInWithEmailAndPassword(email, pass)
-      .catch(err => say("authErr", AUTH_MSG[err && err.code] || "Couldn't sign in. Try again."))
+      .catch(err => { saveOnSignIn = false; say("authErr", AUTH_MSG[err && err.code] || "Couldn't sign in. Try again."); })
       .finally(() => { $("authBtn").disabled = false; });
   });
   $("authReset").addEventListener("click", () => {
@@ -1761,10 +1777,47 @@ function startFirebase() {
       .then(() => say("authOk", "If that email is on the team, a link to set a password is on its way."))
       .catch(err => say("authErr", AUTH_MSG[err && err.code] || "Couldn't send the email. Try again."));
   });
-  $("signOutBtn").addEventListener("click", () => {
+  const signOut = () => {
     $("menu").hidden = true;
     if (dirty.size) { toast("Still saving. Try again in a moment."); return; }
     auth.signOut().then(() => { jobs = []; saveLocal(); closeSheet(); render(); });
+  };
+  $("signOutBtn").addEventListener("click", signOut);
+
+  /* Account sheet: change password. */
+  $("acctBtn").addEventListener("click", () => {
+    const u = auth.currentUser; if (!u) return;
+    openSheet("account", "Account & password");
+    body.innerHTML = `<form class="acct" id="pwForm" action="about:blank" target="authSink" method="post" novalidate>
+      <p class="note">Signed in as <b>${esc(u.email)}</b>. After you change your password, your other phones and computers will ask you to sign in again with the new one.</p>
+      <div class="f"><label for="pwUser">Email</label><input id="pwUser" type="email" autocomplete="username" value="${esc(u.email)}" readonly></div>
+      <div class="f"><label for="pwCur">Current password</label><input id="pwCur" type="password" autocomplete="current-password" required></div>
+      <div class="f"><label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" minlength="6" required></div>
+      <div class="f"><label for="pwNew2">New password again</label><input id="pwNew2" type="password" autocomplete="new-password" minlength="6" required></div>
+      <p class="err" id="pwErr" hidden></p>
+      <div class="sheet-foot"><button type="button" class="btn" id="acctOut">Sign out</button><button type="submit" class="btn primary" id="pwBtn">Change password</button></div>
+    </form>`;
+  });
+  body.addEventListener("click", e => { if (sheetMode === "account" && e.target.id === "acctOut") signOut(); });
+  body.addEventListener("submit", e => {
+    if (sheetMode !== "account" || e.target.id !== "pwForm") return;
+    e.preventDefault();
+    const form = e.target, cur = $("pwCur").value, nw = $("pwNew").value, nw2 = $("pwNew2").value, u = auth.currentUser;
+    say("pwErr", "");
+    if (!u) return;
+    if (!cur) { say("pwErr", "Enter your current password."); return; }
+    if (nw.length < 6) { say("pwErr", "Use at least 6 characters for the new password."); return; }
+    if (nw !== nw2) { say("pwErr", "The two new passwords don't match."); return; }
+    if (nw === cur) { say("pwErr", "The new password is the same as the current one."); return; }
+    $("pwBtn").disabled = true;
+    u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email, cur))
+      .catch(err => { throw (err && /invalid-credential|wrong-password/.test(err.code)) ? { msg: "Current password is wrong." } : err; })
+      .then(() => u.updatePassword(nw))
+      .then(() => {
+        handToKeychain(form);
+        setTimeout(() => { if (sheetMode === "account") closeSheet(); toast("Password changed. If iPhone offers to update the saved password, tap Update."); }, 500);
+      })
+      .catch(err => { if ($("pwBtn")) $("pwBtn").disabled = false; say("pwErr", (err && err.msg) || AUTH_MSG[err && err.code] || "Couldn't change the password. Try again."); });
   });
 }
 
