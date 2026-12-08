@@ -100,7 +100,7 @@ body.tuck .top { margin-top: calc(-1 * var(--top-h, 60px)); opacity: 0; pointer-
 .brand svg { flex: none; }
 .brand h1 { font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; letter-spacing: -0.01em; margin: 0; white-space: nowrap; }
 .brand-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
-.sync { font-size: 0.72rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.sync { font-size: 0.72rem; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sync[data-state="error"], .sync[data-state="offline"] { color: var(--danger); }
 .top-actions { display: flex; gap: 8px; align-items: center; position: relative; }
 .btn {
@@ -112,6 +112,7 @@ body.tuck .top { margin-top: calc(-1 * var(--top-h, 60px)); opacity: 0; pointer-
 .btn.danger { color: var(--danger); }
 .btn.danger.armed { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 .btn.icon { width: 40px; padding: 0; }
+@media (max-width: 759px) { .top-actions { gap: 6px; flex: none; } .btn.icon.hist { width: 34px; } #newBtn { width: 40px; padding: 0; } #newBtn svg { width: 20px; height: 20px; } .nj-t { display: none; } .brand h1 { font-size: 1.15rem; } }
 .menu {
   position: absolute; right: 0; top: 46px; z-index: 40; min-width: 190px; background: var(--surface); border: 1px solid var(--line);
   border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18); display: flex; flex-direction: column;
@@ -258,6 +259,14 @@ body.tuck .top { margin-top: calc(-1 * var(--top-h, 60px)); opacity: 0; pointer-
   border: 1.5px dashed color-mix(in srgb, var(--muted) 70%, transparent); color: var(--muted); font-weight: 500;
 }
 .bar.done { opacity: 0.42; }
+.bar.gap { pointer-events: none; cursor: default; font-size: 0.68rem; }
+.steps { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.steps-t { width: 100%; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.rebuild { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px; margin: 8px 0 10px; background: var(--surface-2); }
+.rebuild .steps { margin-top: 4px; }
+.rebuild .tog { background: var(--surface); }
+.rb-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.btn:disabled { opacity: 0.35; cursor: default; border-color: var(--line); }
 .bar .lbl { overflow: hidden; text-overflow: ellipsis; }
 .bar:hover { filter: brightness(1.06); }
 .bar.flash { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -425,9 +434,15 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
     <div class="brand-t"><h1>Fab Calendar</h1><span class="sync" id="sync" hidden></span></div>
   </div>
   <div class="top-actions">
-    <button class="btn primary" id="newBtn" type="button">
+    <button class="btn icon hist" id="undoBtn" type="button" aria-label="Undo" title="Undo (⌘Z)" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+    </button>
+    <button class="btn icon hist" id="redoBtn" type="button" aria-label="Redo" title="Redo (⇧⌘Z)" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+    </button>
+    <button class="btn primary" id="newBtn" type="button" aria-label="New job">
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-      New job
+      <span class="nj-t">New job</span>
     </button>
     <button class="btn icon" id="menuBtn" type="button" aria-label="More" aria-expanded="false">
       <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
@@ -526,6 +541,11 @@ const TYPES = {
   invoicing:    { label: "Invoicing",                short: "Invoice",   color: "--c-inv" }
 };
 const ORDER = Object.keys(TYPES);
+/* Steps a job can include. Waiting is not a step: empty days between steps are drawn as waiting gaps. */
+const STEP_KEYS = [["estimating", "Estimating"], ["measurements", "Measurements"], ["cutting", "Cutting"], ["fabrication", "Fabrication"], ["install", "Install"], ["invoicing", "Invoicing"]];
+const STEP_IDS = STEP_KEYS.map(x => x[0]);
+const stepKey = t => (t === "installation" || t === "pickup" ? "install" : t);
+const stepsOf = j => new Set(Array.isArray(j.steps) ? j.steps : STEP_IDS);
 const STAGES = ORDER.concat(["done"]);
 const stageLabel = s => s === "done" ? "Complete" : (TYPES[s] ? TYPES[s].label : s);
 const stageColor = s => s === "done" ? "var(--muted)" : TYPES[s] && TYPES[s].color ? `var(${TYPES[s].color})` : "var(--muted)";
@@ -578,23 +598,17 @@ function generateBars(job) {
   const lastLen = job.pickup ? 1 : installDays(sq);
   let plan = null;
   for (const w of [1, 0]) {
-    let cur = T;
     const p = {};
-    if (w) { const wi = prevWork(T); p.wait_install = [wi, wi]; cur = wi; }
+    const cur = w ? prevWork(T) : T;              // w: leave one day of Waiting for Installation
     p.fabrication = backWork(prevWork(cur), fabDays(sq));
-    cur = p.fabrication[0];
-    if (w) { const wf = prevWork(cur); p.wait_fab = [wf, wf]; cur = wf; }
-    const c = prevWork(cur);
+    const c = prevWork(p.fabrication[0]);         // cutting right before fabrication
     p.cutting = [c, c];
     if (p.cutting[0] > meas[1]) { plan = p; break; }
   }
   const bars = [bar("estimating", est[0], est[1]), bar("measurements", meas[0], meas[1])];
   if (plan) {
-    if (plan.cutting[0] - 1 >= meas[1] + 1) bars.push(bar("wait_material", meas[1] + 1, plan.cutting[0] - 1));
     bars.push(bar("cutting", plan.cutting[0], plan.cutting[1]));
-    if (plan.wait_fab) bars.push(bar("wait_fab", plan.wait_fab[0], plan.wait_fab[1]));
     bars.push(bar("fabrication", plan.fabrication[0], plan.fabrication[1]));
-    if (plan.wait_install) bars.push(bar("wait_install", plan.wait_install[0], plan.wait_install[1]));
     const ins = spanWork(T, lastLen);
     bars.push(bar(lastType, ins[0], ins[1]));
   } else {
@@ -609,9 +623,10 @@ function generateBars(job) {
     bars.push(bar("bs_fab", f2, f2), bar(job.pickup ? "bs_pickup" : "bs_install", i2, i2));
     lastEnd = i2;
   }
-  const inv = spanWork(nextWork(lastEnd), 1);
+  const inv = [lastEnd, lastEnd]; /* invoice on the (last) install day */
   bars.push(bar("invoicing", inv[0], inv[1]));
-  return bars;
+  const keep = stepsOf(job);
+  return bars.filter(b => !STEP_IDS.includes(stepKey(b.type)) || keep.has(stepKey(b.type)));
 }
 
 /* ---------- state ---------- */
@@ -642,9 +657,82 @@ function saveLocal() {
   try { localStorage.setItem(STORE, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), jobs })); storageOk = true; }
   catch (e) { storageOk = false; }
 }
-function save() {
+/* opts.noUndo: big changes (import, clear) that undo doesn't cover. opts.merge: typing, folded into one undo step. */
+function save(opts) {
   saveLocal();
+  if (opts && opts.noUndo) { histBase(); updUndo(); } else recordChange(opts && opts.merge);
   markDirty();
+}
+
+/* ---------- undo / redo: this device's own job changes, newest 50 ---------- */
+let shot = new Map();                 // job id -> JSON as of the last save or sync
+const undoStack = [], redoStack = [];
+const snapJobs = () => new Map(jobs.map(j => [j.id, JSON.stringify(j)]));
+function histBase() { shot = snapJobs(); }
+function recordChange(merge) {
+  const cur = snapJobs(), before = {}, after = {};
+  for (const [id, v] of cur) if (shot.get(id) !== v) { before[id] = shot.has(id) ? shot.get(id) : null; after[id] = v; }
+  for (const [id, v] of shot) if (!cur.has(id)) { before[id] = v; after[id] = null; }
+  shot = cur;
+  const ids = Object.keys(after); if (!ids.length) return;
+  const last = undoStack[undoStack.length - 1], t = Date.now();
+  if (merge && last && last.merge && ids.length === 1 && Object.keys(last.after).join() === ids[0] && t - last.t < 2500) { last.after = after; last.t = t; }
+  else { undoStack.push({ before, after, t, merge: !!merge }); if (undoStack.length > 50) undoStack.shift(); }
+  redoStack.length = 0;
+  updUndo();
+}
+function updUndo() {
+  const u = document.getElementById("undoBtn"), r = document.getElementById("redoBtn");
+  if (u) u.disabled = !undoStack.length;
+  if (r) r.disabled = !redoStack.length;
+}
+function applyHist(entry, side) {
+  const m = entry[side]; let focus = null, name = "";
+  for (const [id, v] of Object.entries(m)) {
+    const i = jobs.findIndex(x => x.id === id);
+    if (v === null) {
+      if (i >= 0) { name = jobTitle(jobs[i]); jobs.splice(i, 1); }
+      continue;
+    }
+    let j = null; try { j = normalize(JSON.parse(v)); } catch (e) {}
+    if (!j) continue;
+    j.id = id;
+    if (i >= 0) jobs[i] = j; else jobs.push(j);
+    focus = id; name = jobTitle(j);
+  }
+  saveLocal(); histBase(); markDirty();
+  return { focus, name };
+}
+function stepHist(fromStack, toStack, side, word) {
+  if (ptr) return;
+  const entry = fromStack.pop(); if (!entry) return;
+  exitEdit();
+  const r = applyHist(entry, side);
+  toStack.push(entry); updUndo();
+  if (sheetMode === "job" && openJobId) {
+    const j = currentJob();
+    if (!j) closeSheet(); else { const st = body.scrollTop; renderJobSheet(j); body.scrollTop = st; $("sheetTitle").textContent = jobTitle(j); }
+  }
+  if (r.focus) markMoved(r.focus, -1, true); else render(true);
+  toast(r.name ? `${word} · ${r.name}` : word);
+}
+const undo = () => stepHist(undoStack, redoStack, "before", "Undone");
+const redo = () => stepHist(redoStack, undoStack, "after", "Redone");
+
+/* ---------- keep sight of a job after a change: highlight its row, scroll to it if it left the screen ---------- */
+const rowIndex = id => visibleJobs().findIndex(x => x.id === id);
+function markMoved(id, before, force) {
+  hiJob = id;
+  render(true);
+  const row = gantt.querySelector(`.row[data-job="${id}"]`); if (!row) return;
+  const moved = force || before !== rowIndex(id);
+  if (moved) row.classList.add("hi-pulse");
+  const head = gantt.querySelector(".row.head"), hh = head ? head.offsetHeight : 0;
+  const top = row.offsetTop, vis0 = gantt.scrollTop + hh, vis1 = gantt.scrollTop + gantt.clientHeight;
+  if (top < vis0 || top + row.offsetHeight > vis1) {
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    gantt.scrollTo({ top: Math.max(0, top - hh - (gantt.clientHeight - hh - row.offsetHeight) / 2), left: gantt.scrollLeft, behavior: smooth ? "smooth" : "auto" });
+  }
 }
 function savePrefs() { try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) {} }
 
@@ -666,12 +754,13 @@ function normalize(j) {
     stage: STAGES.includes(j.stage) ? j.stage : "estimating",
     materialArrived: !!j.materialArrived,
     slabRefs: Array.isArray(j.slabRefs) ? j.slabRefs : [],
-    bars: Array.isArray(j.bars) ? j.bars.filter(b => b && TYPES[b.type] && isDate(b.start) && isDate(b.end)).map(b => ({
+    bars: Array.isArray(j.bars) ? j.bars.filter(b => b && TYPES[b.type] && !TYPES[b.type].wait && isDate(b.start) && isDate(b.end)).map(b => ({
       id: b.id || uid("b"), type: b.type, start: b.start, end: b.end < b.start ? b.start : b.end, done: !!b.done
     })) : [],
     createdAt: j.createdAt || new Date().toISOString()
   };
   if (j.source) out.source = j.source;
+  if (Array.isArray(j.steps)) out.steps = j.steps.filter(k => STEP_IDS.includes(k));
   if (!out.bars.length && (out.targetInstall || isDate(j.installEnd))) materialize(out, j);
   return out;
 }
@@ -701,7 +790,7 @@ const jobSub = j => (j.client && j.address ? j.address : j.company);
 const finalBar = j => j.bars.find(b => b.type === "installation" || b.type === "pickup");
 /* Full backsplash jobs are installed in two trips: the tops, then one more day of fabrication
    and one more install day for the backsplash, then the invoice. Puts those right after the
-   main install (adding or removing them to match the toggle) and moves the invoice after them. */
+   main install (adding or removing them to match the toggle) and puts the invoice on the last install day. */
 function placeAfterInstall(j) {
   const f = finalBar(j); if (!f) return;
   let last = toN(f.end);
@@ -714,7 +803,7 @@ function placeAfterInstall(j) {
     }
   } else j.bars = j.bars.filter(b => !b.type.startsWith("bs_"));
   const inv = j.bars.find(b => b.type === "invoicing");
-  if (inv && !inv.done) { const len = toN(inv.end) - toN(inv.start), s0 = nextWork(last); inv.start = toS(s0); inv.end = toS(s0 + len); }
+  if (inv && !inv.done) { const len = toN(inv.end) - toN(inv.start), s0 = last; inv.start = toS(s0); inv.end = toS(s0 + len); }
 }
 function sortedBars(j) { j.bars.sort((a, b) => a.start.localeCompare(b.start) || ORDER.indexOf(a.type) - ORDER.indexOf(b.type)); return j.bars; }
 
@@ -731,9 +820,20 @@ function riskOf(j) {
 }
 
 /* Stage follows the first step that isn't done. */
+/* True when there is a working day strictly between two dates. */
+const workBetween = (a, b) => { for (let d = a + 1; d < b; d++) if (!isSun(d)) return true; return false; };
 function syncStage(j) {
-  const next = sortedBars(j).find(b => !b.done);
-  j.stage = next ? next.type : "done";
+  const list = sortedBars(j), next = list.find(b => !b.done);
+  let st = next ? next.type : "done";
+  if (next) {
+    const prev = list.slice(0, list.indexOf(next)).filter(b => b.done).pop();
+    if (st === "cutting" && !j.materialArrived) st = "wait_material";
+    else if (prev && workBetween(toN(prev.end), toN(next.start))) {
+      if (st === "fabrication") st = "wait_fab";
+      else if (st === "installation" || st === "pickup") st = "wait_install";
+    }
+  }
+  j.stage = st;
   if (j.bars.some(b => b.type === "wait_material" && b.done) || ["cutting", "wait_fab", "fabrication", "wait_install", "installation", "pickup", "bs_fab", "bs_install", "bs_pickup", "invoicing", "done"].includes(j.stage)) j.materialArrived = true;
 }
 
@@ -792,6 +892,37 @@ function barLabel(b, j, w) {
   if (b.type === "fabrication" && days > 1 && w >= 70) txt += ` · ${days}d`;
   return (b.done ? "✓ " : "") + txt;
 }
+
+/* Waiting gaps: empty working days between one step and the next, named after the step they wait for.
+   list: [start, end, type] sorted by start. Sundays at either end of a gap are left out. */
+function gapsOf(list) {
+  const out = []; let end = null;
+  for (const [s, e, type] of list) {
+    if (end !== null && s > end + 1) {
+      let a = end + 1, z = s - 1;
+      while (a <= z && isSun(a)) a++;
+      while (z >= a && isSun(z)) z--;
+      if (a <= z) out.push([a, z, type]);
+    }
+    end = end === null ? e : Math.max(end, e);
+  }
+  return out;
+}
+function gapName(j, type) {
+  if (type === "cutting") return j.materialArrived ? ["Waiting for Cutting", "Wait cut"] : ["Waiting for Material", "Material"];
+  if (type === "fabrication") return ["Waiting for Fabrication", "Wait fab"];
+  if (type === "installation") return ["Waiting for Installation", "Wait install"];
+  if (type === "pickup") return ["Waiting for Pick-up", "Wait pick-up"];
+  return ["Waiting for " + TYPES[type].label, "Waiting"];
+}
+function gapsHTML(j, list) {
+  return gapsOf(list).map(([a, z, type]) => {
+    const x0 = (a - range.from) * dw + 2, w = (z - a + 1) * dw - 4, nm = gapName(j, type);
+    return `<span class="bar wait gap" style="left:${x0}px;width:${Math.max(w, 6)}px" aria-hidden="true"><span class="lbl">${w >= 130 ? nm[0] : w >= 64 ? nm[1] : ""}</span></span>`;
+  }).join("");
+}
+const barList = (j, over) => j.bars.map(b => { const d = over && over.get(b.id); return [d ? d[0] : toN(b.start), d ? d[1] : toN(b.end), b.type]; })
+  .sort((a, b) => a[0] - b[0] || ORDER.indexOf(a[2]) - ORDER.indexOf(b[2]));
 
 /* Steps of one job that share a day sit side by side in that day's column, in work order.
    A step's left edge comes from its slice on its first day, its right edge from its slice on its last day. */
@@ -862,7 +993,7 @@ function render(keepScroll) {
         <span class="job-meta"><span class="sqft">${j.sqft ? (+j.sqft).toFixed(j.sqft % 1 ? 1 : 0) + " sf" : "— sf"}</span><span class="stage-pill" style="--pc:${stageColor(j.stage)}">${esc(j.pickup && j.stage === "installation" ? "Pick-up" : stageLabel(j.stage))}</span></span>
         ${sub ? `<span class="job-sub">${esc(sub)}</span>` : ""}
       </button>
-      <div class="track" style="width:${W}px">${bars}${tgt}</div>
+      <div class="track" style="width:${W}px">${gapsHTML(j, barList(j))}${bars}${tgt}</div>
     </div>`;
   }).join("");
 
@@ -913,8 +1044,14 @@ function fieldsHTML(j, isNew) {
     <label class="tog"><input type="checkbox" id="f-pickup"${j.pickup ? " checked" : ""}> Customer picks up</label>
     <label class="tog"><input type="checkbox" id="f-backsplash"${j.backsplash ? " checked" : ""}> Full backsplash</label>
     ${isNew ? "" : `<label class="tog"><input type="checkbox" id="f-material-in"${j.materialArrived ? " checked" : ""}> Material arrived</label>`}
-  </div>`;
+  </div>${isNew ? stepsHTML(j) : ""}`;
 }
+function stepsHTML(j) {
+  const on = stepsOf(j);
+  return `<div class="steps" role="group" aria-label="Steps"><span class="steps-t">Steps</span>${STEP_KEYS.map(([k, l]) =>
+    `<label class="tog"><input type="checkbox" data-step="${k}"${on.has(k) ? " checked" : ""}> ${k === "install" && j.pickup ? "Pick-up" : l}</label>`).join("")}</div>`;
+}
+const readSteps = () => [...body.querySelectorAll("input[data-step]")].filter(c => c.checked).map(c => c.dataset.step);
 
 let newFrom = null;   // Templator inbox key the new job comes from
 function openNew(prefill) {
@@ -923,6 +1060,7 @@ function openNew(prefill) {
   openJobId = null;
   openSheet("new", prefill ? "New job from Templator" : "New job");
   const draft = normalize(Object.assign({ startDate: toS(todayN()) }, prefill ? prefill.job : null));
+  if (prefill) draft.steps = STEP_IDS.filter(k => k !== "estimating" && k !== "measurements");   // already done in Templator
   body.innerHTML = `${fieldsHTML(draft, true)}
     <p class="err" id="newErr" hidden></p>
     <div class="sheet-foot"><span></span><button class="btn primary" type="button" id="createBtn">Create job</button></div>`;
@@ -949,6 +1087,7 @@ function createJob() {
   if (!(parseFloat(sq.value) > 0)) { sq.classList.add("touched"); err.textContent = "Enter the square footage to create the job."; err.hidden = false; sq.focus(); return; }
   const j = normalize({});
   readFields(j);
+  j.steps = readSteps();
   j.bars = generateBars(j);
   j.stage = "estimating";
   if (newFrom) {
@@ -957,8 +1096,9 @@ function createJob() {
     syncStage(j);
     inbox.items = inbox.items.filter(x => x.key !== k); saveInbox();
   }
+  syncStage(j);
   jobs.push(j);
-  save(); render(true);
+  save(); markMoved(j.id, -1, true);
   openJob(j.id);
   toast("Job created");
 }
@@ -982,8 +1122,8 @@ function renderJobSheet(j, barId) {
       <span class="chip${t.wait ? " wait" : ""}" style="${t.color ? `--bc:var(${t.color})` : ""}"></span>
       <span class="name">${esc(t.label)} <span class="len">${days}d</span></span>
       <span class="rowbtns">
-        <button type="button" class="mini" data-shift="-1" aria-label="Move ${esc(t.label)} and later steps 1 day earlier">◀</button>
-        <button type="button" class="mini" data-shift="1" aria-label="Move ${esc(t.label)} and later steps 1 day later">▶</button>
+        <button type="button" class="mini" data-shift="-1" aria-label="Move ${esc(t.label)} 1 day earlier">◀</button>
+        <button type="button" class="mini" data-shift="1" aria-label="Move ${esc(t.label)} 1 day later; pushes the next step if it runs into it">▶</button>
         <button type="button" class="mini${b.done ? " done-on" : ""}" data-done aria-pressed="${b.done}" aria-label="Mark ${esc(t.label)} done">✓</button>
         <button type="button" class="mini" data-del aria-label="Remove ${esc(t.label)}">✕</button>
       </span>
@@ -993,12 +1133,14 @@ function renderJobSheet(j, barId) {
       </div>
     </div>`;
   }).join("");
-  const addOpts = ORDER.map(k => `<option value="${k}">${esc(TYPES[k].label)}</option>`).join("");
+  const addOpts = ORDER.filter(k => !TYPES[k].wait).map(k => `<option value="${k}">${esc(TYPES[k].label)}</option>`).join("");
   body.innerHTML = `
     ${risk ? `<div class="risk-note"><i class="risk"></i>${esc(risk)}</div>` : ""}
     <div class="f"><label for="f-stage">Current stage</label><select id="f-stage">${stageOpts}</select></div>
     ${fieldsHTML(j, false)}
-    <div class="sec-head"><span class="sec-title">Schedule</span><button type="button" class="btn" id="regenBtn" style="min-height:34px;font-size:0.84rem">Rebuild from dates</button></div>
+    <div class="sec-head"><span class="sec-title">Schedule</span><button type="button" class="btn" id="regenBtn" aria-expanded="false" style="min-height:34px;font-size:0.84rem">Rebuild from dates</button></div>
+    <div class="rebuild" id="rebuildBox" hidden>${stepsHTML(j)}
+      <div class="rb-btns"><button type="button" class="btn" id="rebuildNo">Cancel</button><button type="button" class="btn primary" id="rebuildGo">Rebuild</button></div></div>
     <div class="bars-list" id="barsList">${rows || `<p class="sqft">No steps. Add one below or rebuild from dates.</p>`}</div>
     <div class="addbar"><select id="addType" aria-label="Step to add">${addOpts}</select><button type="button" class="btn" id="addBarBtn">Add step</button></div>
     <div class="sheet-foot"><button type="button" class="btn danger" id="delJobBtn">Delete job</button><button type="button" class="btn primary" id="doneBtn">Done</button></div>`;
@@ -1008,21 +1150,18 @@ function renderJobSheet(j, barId) {
 function currentJob() { return jobs.find(x => x.id === openJobId); }
 function commit(rerenderSheet) {
   const j = currentJob();
-  save(); render(true);
+  const before = j ? rowIndex(j.id) : -1;
+  save();
+  if (j) markMoved(j.id, before); else render(true);
   if (j) { $("sheetTitle").textContent = jobTitle(j); if (rerenderSheet) { const st = body.scrollTop; renderJobSheet(j); body.scrollTop = st; } }
 }
 
+/* One day earlier or later (skipping Sunday). Later steps are only pushed if this step runs into them. */
 function shiftFrom(j, barId, delta) {
-  const bars = sortedBars(j);
-  const i = bars.findIndex(b => b.id === barId);
-  if (i < 0) return;
-  for (let k = i; k < bars.length; k++) {
-    const b = bars[k];
-    if (b.done) continue;
-    let s = toN(b.start) + delta, e = toN(b.end) + delta;
-    if (!TYPES[b.type].wait && isSun(s)) { s += delta; e += delta; }
-    b.start = toS(s); b.end = toS(e);
-  }
+  const b = j.bars.find(x => x.id === barId); if (!b) return;
+  let d = delta;
+  if (isSun(toN(b.start) + d)) d += delta;
+  shiftJob(j, b, d);
 }
 
 /* ---------- press and hold a bar: move it or drag its ends ---------- */
@@ -1059,13 +1198,21 @@ function showTip(el, s, e) {
   tip.style.left = Math.min(window.innerWidth - half, Math.max(half, r.left + r.width / 2)) + "px";
   tip.style.top = Math.max(g.top + 4, r.top - tip.offsetHeight - 10) + "px";
 }
-/* Later steps of the same job ride along when a step moves or its end changes. Done steps stay put.
-   A work step that would land on a Sunday slides one more day, and the steps after it slide too. */
-function followDates(p, d) {
+/* Later steps stay where they are; the waiting gap in front of them shrinks or grows. Only when the
+   step that moved (from end p.e0 to p.e) runs into the next step is that step pushed to the next working
+   day, and so on down the line. Steps that already shared a day keep sharing it. Done steps stay put. */
+function followDates(p) {
+  let oEnd = p.e0, nEnd = p.e;
   return p.follow.map(f => {
-    let s = f.s0 + d;
-    if (d && !TYPES[f.b.type].wait && isSun(s)) { d += d > 0 ? 1 : -1; s = f.s0 + d; }
-    return [s, f.e0 + d];
+    let s = f.s0;
+    if (nEnd > oEnd) {
+      let need = f.s0 <= oEnd ? f.s0 + (nEnd - oEnd) : nextWork(nEnd);
+      if (isSun(need)) need++;
+      if (need > s) s = need;
+    }
+    const e = f.e0 + (s - f.s0);
+    oEnd = Math.max(oEnd, f.e0); nEnd = Math.max(nEnd, e);
+    return [s, e];
   });
 }
 function followersOf(j, b) {
@@ -1075,20 +1222,26 @@ function followersOf(j, b) {
 /* Moves a step by d days (only its end when endOnly) and every later step that isn't done. */
 function shiftJob(j, b, d, endOnly) {
   if (!d) return;
-  const p = { follow: followersOf(j, b) };
-  const dates = followDates(p, d);
+  const p = { follow: followersOf(j, b), e0: toN(b.end), e: toN(b.end) + d };
+  const dates = followDates(p);
   if (!endOnly) b.start = toS(toN(b.start) + d);
   b.end = toS(toN(b.end) + d);
   dates.forEach(([s, e], k) => { p.follow[k].b.start = toS(s); p.follow[k].b.end = toS(e); });
 }
-function placeFollowers(p, d) {
-  followDates(p, d).forEach(([s, e], i) => { const el = barEl(p.follow[i].b.id); if (el) placeBar(el, s, e); });
+function placeFollowers(p, reset) {
+  const dates = reset ? p.follow.map(f => [f.s0, f.e0]) : followDates(p);
+  dates.forEach(([s, e], i) => { const el = barEl(p.follow[i].b.id); if (el) placeBar(el, s, e); });
+  const track = gantt.querySelector(`.row[data-job="${p.j.id}"] .track`); if (!track) return;
+  const over = new Map();
+  if (!reset) { over.set(p.b.id, [p.s, p.e]); dates.forEach((d, i) => over.set(p.follow[i].b.id, d)); }
+  track.querySelectorAll(".gap").forEach(x => x.remove());
+  track.insertAdjacentHTML("afterbegin", gapsHTML(p.j, barList(p.j, over)));
 }
 function dropPtr() {
   if (!ptr) return;
   clearTimeout(ptr.timer);
   document.documentElement.classList.remove("dragging-mouse", "resize");
-  if (ptr.mode === "drag") { ptr.el.classList.remove("dragging"); placeBar(ptr.el, ptr.s0, ptr.e0); placeFollowers(ptr, 0); tip.hidden = true; }
+  if (ptr.mode === "drag") { ptr.el.classList.remove("dragging"); placeBar(ptr.el, ptr.s0, ptr.e0); placeFollowers(ptr, true); tip.hidden = true; }
   ptr = null;
   setTimeout(flushQueued, 0);
 }
@@ -1102,7 +1255,7 @@ gantt.addEventListener("pointerdown", e => {
   if (!b) return;
   const s0 = toN(b.start), e0 = toN(b.end);
   const follow = followersOf(j, b);
-  ptr = { id: e.pointerId, el, b, x0: e.clientX, y0: e.clientY, s0, e0, s: s0, e: e0, d: 0, follow, kind: "move", mode: "pending", held: false, moved: false, timer: 0 };
+  ptr = { id: e.pointerId, el, j, b, x0: e.clientX, y0: e.clientY, s0, e0, s: s0, e: e0, d: 0, follow, kind: "move", mode: "pending", held: false, moved: false, timer: 0 };
   if (edit && edit.bar === b.id) {
     const h = e.target.closest(".hdl");
     ptr.kind = h ? (h.classList.contains("l") ? "start" : "end") : "move";
@@ -1145,7 +1298,7 @@ gantt.addEventListener("pointermove", e => {
   else en = Math.max(ptr.e0 + d, ptr.s0);
   ptr.s = s; ptr.e = en;
   ptr.d = ptr.kind === "move" ? s - ptr.s0 : ptr.kind === "end" ? en - ptr.e0 : 0;
-  placeBar(ptr.el, s, en); placeFollowers(ptr, ptr.d); showTip(ptr.el, s, en);
+  placeBar(ptr.el, s, en); placeFollowers(ptr); showTip(ptr.el, s, en);
 });
 gantt.addEventListener("pointerup", e => {
   if (!ptr || e.pointerId !== ptr.id) return;
@@ -1157,10 +1310,12 @@ gantt.addEventListener("pointerup", e => {
   tip.hidden = true;
   p.el.classList.remove("dragging");
   if (!p.moved) return;
-  if (p.s === p.s0 && p.e === p.e0) { placeBar(p.el, p.s0, p.e0); placeFollowers(p, 0); return; }
+  if (p.s === p.s0 && p.e === p.e0) { placeBar(p.el, p.s0, p.e0); placeFollowers(p, true); return; }
+  const before = rowIndex(p.j.id);
   p.b.start = toS(p.s); p.b.end = toS(p.e);
-  followDates(p, p.d).forEach(([fs, fe], i) => { p.follow[i].b.start = toS(fs); p.follow[i].b.end = toS(fe); });
-  save(); render(true);
+  followDates(p).forEach(([fs, fe], i) => { p.follow[i].b.start = toS(fs); p.follow[i].b.end = toS(fe); });
+  syncStage(p.j);
+  save(); markMoved(p.j.id, before);
 });
 gantt.addEventListener("pointercancel", e => { if (ptr && e.pointerId === ptr.id) dropPtr(); });
 gantt.addEventListener("scroll", () => { if (ptr && ptr.mode === "pending") dropPtr(); }, { passive: true });
@@ -1273,7 +1428,7 @@ $("searchIn").addEventListener("keydown", e => {
 });
 $("searchPop").addEventListener("click", e => { const b = e.target.closest("[data-jump]"); if (b) { e.stopPropagation(); jumpToJob(b.dataset.jump); } });
 document.addEventListener("click", e => { if (!e.target.closest(".search")) $("searchPop").hidden = true; });
-gantt.addEventListener("click", e => { if (hiJob && !e.target.closest(".row.hi")) clearHi(); }, true);
+gantt.addEventListener("click", e => { if (hiJob && !(eatClick && Date.now() - eatClick < 500) && !e.target.closest(".row.hi")) clearHi(); }, true);
 
 /* ---------- Templator inbox ----------
    The templator-sync task (on the office Mac) pastes newly measured Templator jobs through
@@ -1388,7 +1543,12 @@ body.addEventListener("click", e => {
   if (e.target.id === "createBtn") return createJob();
   if (e.target.id === "doneBtn") return closeSheet();
   const j = currentJob(); if (!j) return;
-  if (e.target.id === "regenBtn") { readFields(j); j.bars = generateBars(j); syncStage(j); commit(true); toast("Schedule rebuilt"); return; }
+  if (e.target.id === "regenBtn" || e.target.id === "rebuildNo") {
+    const box = $("rebuildBox"); box.hidden = !box.hidden; $("regenBtn").setAttribute("aria-expanded", String(!box.hidden));
+    if (!box.hidden) box.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (e.target.id === "rebuildGo") { readFields(j); j.steps = readSteps(); j.bars = generateBars(j); syncStage(j); commit(true); toast("Schedule rebuilt"); return; }
   if (e.target.id === "addBarBtn") {
     const type = $("addType").value;
     const last = sortedBars(j).filter(b => ORDER.indexOf(b.type) <= ORDER.indexOf(type)).pop();
@@ -1440,11 +1600,12 @@ body.addEventListener("change", e => {
     if (!j.backsplash && j.stage.startsWith("bs_")) j.stage = "invoicing";
     commit(true); return;
   }
+  if (t.id === "f-material-in") { readFields(j); syncStage(j); commit(true); return; }
   if (t.id && t.id.startsWith("f-")) { readFields(j); commit(false); }
 });
 body.addEventListener("input", e => {
   const j = currentJob(); if (!j) return;
-  if (["f-client", "f-address", "f-company", "f-notes", "f-sqft"].includes(e.target.id)) { readFields(j); save(); render(true); $("sheetTitle").textContent = jobTitle(j); }
+  if (["f-client", "f-address", "f-company", "f-notes", "f-sqft"].includes(e.target.id)) { readFields(j); save({ merge: true }); render(true); $("sheetTitle").textContent = jobTitle(j); }
 });
 
 /* ---------- menu: export / import / clear ---------- */
@@ -1456,7 +1617,7 @@ function resetClear() { const c = $("clearBtn"); c.classList.remove("armed"); c.
 $("clearBtn").addEventListener("click", () => {
   const c = $("clearBtn");
   if (!c.classList.contains("armed")) { c.classList.add("armed"); c.textContent = `Tap again to clear ${jobs.length} jobs`; return; }
-  jobs = []; save(); menu.hidden = true; resetClear(); render(); toast("All jobs cleared");
+  jobs = []; save({ noUndo: true }); menu.hidden = true; resetClear(); render(); toast("All jobs cleared");
 });
 
 const exportName = () => `fab-calendar-${toS(todayN())}.json`;
@@ -1514,7 +1675,7 @@ function doImport(text, replace) {
   const incoming = list.map(normalize).filter(Boolean);
   if (replace) jobs = incoming;
   else { const ids = new Set(jobs.map(j => j.id)); incoming.forEach(j => { if (ids.has(j.id)) j.id = uid("j"); jobs.push(j); }); }
-  save(); closeSheet(); render(); toast(`${incoming.length} jobs imported`);
+  save({ noUndo: true }); closeSheet(); render(); toast(`${incoming.length} jobs imported`);
 }
 
 /* ---------- toast ---------- */
@@ -1585,8 +1746,8 @@ function markArrived(j) {
   return "Material in";
 }
 function materialNotYet(j) {
-  const wm = j.bars.find(x => x.type === "wait_material" && !x.done);
-  if (wm && toN(wm.end) <= todayN()) { shiftJob(j, wm, nextCheckDay(todayN()) - toN(wm.end), true); return `Waiting until ${fmt(toN(wm.end))}`; }
+  const cut = sortedBars(j).find(x => x.type === "cutting" && !x.done), nd = nextCheckDay(todayN());
+  if (cut && toN(cut.start) <= nd) { shiftJob(j, cut, nextWork(nd) - toN(cut.start)); syncStage(j); return `Cutting moved to ${fmt(toN(cut.start))}`; }
   return "Still waiting";
 }
 
@@ -1878,7 +2039,7 @@ function applyRemote(snap) {
   for (const id of [...known.keys()]) if (!seen.has(id) && !dirty.has(id)) known.delete(id);
   for (const j of jobs) if (!seen.has(j.id) && dirty.has(j.id)) next.push(j);
   jobs = next;
-  saveLocal();
+  saveLocal(); histBase();
   render(true);
   if (sheetMode === "job" && openJobId) {
     const j = currentJob();
@@ -2004,7 +2165,7 @@ function startFirebase() {
   const signOut = () => {
     $("menu").hidden = true;
     if (dirty.size) { toast("Still saving. Try again in a moment."); return; }
-    auth.signOut().then(() => { jobs = []; saveLocal(); inbox = { items: [], dismissed: [] }; saveInbox(false); closeSheet(); render(); });
+    auth.signOut().then(() => { jobs = []; saveLocal(); histBase(); undoStack.length = redoStack.length = 0; updUndo(); inbox = { items: [], dismissed: [] }; saveInbox(false); closeSheet(); render(); });
   };
   $("signOutBtn").addEventListener("click", signOut);
 
@@ -2049,6 +2210,16 @@ function startFirebase() {
 let rt;
 window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => render(true), 120); });
 load();
+histBase(); undoStack.length = 0; updUndo();
+$("undoBtn").addEventListener("click", undo);
+$("redoBtn").addEventListener("click", redo);
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const k = e.key.toLowerCase(); if (k !== "z" && k !== "y") return;
+  const t = e.target; if (t && t.closest && t.closest("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  if (k === "y" || e.shiftKey) redo(); else undo();
+});
 render();
 checkPrompt();
 startSync();
