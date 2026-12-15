@@ -865,8 +865,16 @@ function dayWidth() {
 
 function visibleJobs() {
   const f = FILTERS.find(x => x.id === prefs.filter) || FILTERS[0];
-  const key = j => { if (j.stage === "done") return 9e9; const fb = finalBar(j); return fb ? toN(fb.start) : j.targetInstall ? toN(j.targetInstall) : 8e9; };
-  return jobs.filter(f.test).sort((a, b) => key(a) - key(b));
+  /* Order by the job's last install or pick-up (a backsplash install counts), so a job sits with the day its final trip happens.
+     Ties: the earlier first install goes first. */
+  const INST = ["installation", "pickup", "bs_install", "bs_pickup"];
+  const key = j => {
+    if (j.stage === "done") return [9e9, 0];
+    const ins = j.bars.filter(b => INST.includes(b.type));
+    if (!ins.length) return [j.targetInstall ? toN(j.targetInstall) : 8e9, 0];
+    return [Math.max(...ins.map(b => toN(b.start))), Math.min(...ins.map(b => toN(b.start)))];
+  };
+  return jobs.filter(f.test).map(j => [j, key(j)]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1]).map(x => x[0]);
 }
 
 function renderPills() {
