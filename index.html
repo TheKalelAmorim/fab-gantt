@@ -369,7 +369,7 @@ body { position: relative; }
 @media (min-width: 900px) { .sheet-head::before { display: none; } }
 .sheet-head h2 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 1.12rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-body { overflow-y: auto; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 18px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 16px; overscroll-behavior: contain; }
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; }
 .f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .f.full { grid-column: 1 / -1; }
 .f label, .sec-title { font-size: 0.74rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
