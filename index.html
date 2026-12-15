@@ -94,8 +94,22 @@ input[type="text"], input[type="number"], input[type="email"], input[type="passw
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- toolbar ---------- */
-.top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; transition: margin-top 0.22s ease, opacity 0.18s ease; }
-body.tuck .top { margin-top: calc(-1 * var(--top-h, 60px)); opacity: 0; pointer-events: none; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
+/* Title bar, controls and inbox strip float over the top of the chart. Scrolling the chart slides them up
+   at the same speed as the finger (only the title bar leaves the screen), and scrolling back brings them down. */
+body { position: relative; }
+.chrome {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; flex-direction: column; gap: 10px;
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+  background: var(--bg); will-change: transform;
+}
+.chrome.snap { transition: transform 0.2s ease; }
+.chrome.snap .top { transition: opacity 0.2s ease; }
+/* The chart's rounded top corners, drawn just under the floating bar so the card still looks whole. */
+.chrome::before, .chrome::after { content: ""; position: absolute; top: 100%; width: 14px; height: 14px; pointer-events: none; }
+.chrome::before { left: max(16px, env(safe-area-inset-left, 0px)); background: radial-gradient(circle at 100% 100%, transparent 12.5px, var(--line) 13px, var(--line) 13.6px, var(--bg) 14px); }
+.chrome::after { right: max(16px, env(safe-area-inset-right, 0px)); background: radial-gradient(circle at 0 100%, transparent 12.5px, var(--line) 13px, var(--line) 13.6px, var(--bg) 14px); }
+.ov-spacer { height: var(--ov, 0px); }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand svg { flex: none; }
 .brand h1 { font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; letter-spacing: -0.01em; margin: 0; white-space: nowrap; }
@@ -195,13 +209,14 @@ body.tuck .top { margin-top: calc(-1 * var(--top-h, 60px)); opacity: 0; pointer-
 }
 
 /* ---------- gantt ---------- */
+.gantt.snap .row.head { transition: top 0.2s ease; }
 .gantt {
   flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
   overscroll-behavior: contain; -webkit-overflow-scrolling: touch; position: relative;
 }
 .grid { position: relative; }
 .row { display: flex; height: var(--row-h); border-bottom: 1px solid var(--line-soft); }
-.row.head { height: 52px; position: sticky; top: 0; z-index: 6; border-bottom: 1px solid var(--line); background: var(--surface); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+.row.head { height: 52px; position: sticky; top: calc(var(--ov, 0px) - var(--hide, 0px)); z-index: 6; box-shadow: inset 0 1px var(--line), 0 2px 6px rgba(0, 0, 0, 0.12); border-bottom: 1px solid var(--line); background: var(--surface); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
 .row.head .track { background: var(--surface); }
 .left {
   position: sticky; left: 0; z-index: 4; width: var(--left-w); flex: none; background: var(--surface);
@@ -423,6 +438,7 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
 </style>
 </head>
 <body>
+<div class="chrome" id="chrome">
 <header class="top">
   <div class="brand">
     <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
@@ -486,6 +502,7 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
 </div>
 
 <button class="inbox-strip" id="inboxStrip" type="button" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l2.5-7h11L20 13v6H4z M4 13h4.5l1 2h5l1-2H20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="inboxText"></span><span class="go">Review ›</span></button>
+</div>
 
 <main class="gantt" id="gantt"></main>
 
@@ -732,8 +749,8 @@ function markMoved(id, before, force) {
   const row = gantt.querySelector(`.row[data-job="${id}"]`); if (!row) return;
   const moved = force || before !== rowIndex(id);
   if (moved) row.classList.add("hi-pulse");
-  const head = gantt.querySelector(".row.head"), hh = head ? head.offsetHeight : 0;
-  const top = row.offsetTop, vis0 = gantt.scrollTop + hh, vis1 = gantt.scrollTop + gantt.clientHeight;
+  const head = gantt.querySelector(".row.head"), hh = (head ? head.offsetHeight : 0) + chromeCover();
+  const top = row.offsetTop + ovPx(), vis0 = gantt.scrollTop + hh, vis1 = gantt.scrollTop + gantt.clientHeight;
   if (top < vis0 || top + row.offsetHeight > vis1) {
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     gantt.scrollTo({ top: Math.max(0, top - hh - (gantt.clientHeight - hh - row.offsetHeight) / 2), left: gantt.scrollLeft, behavior: smooth ? "smooth" : "auto" });
@@ -964,9 +981,9 @@ function render(keepScroll) {
   const t = todayN();
 
   if (!jobs.length || !list.length) {
-    gantt.innerHTML = !jobs.length
+    gantt.innerHTML = '<div class="ov-spacer"></div>' + (!jobs.length
       ? `<div class="empty"><strong>No jobs yet</strong><span>Add your first job to see it on the schedule.</span><button class="btn primary" type="button" data-act="new">New job</button></div>`
-      : `<div class="empty"><strong>Nothing in this filter</strong><button class="btn" type="button" data-act="all">Show all jobs</button></div>`;
+      : `<div class="empty"><strong>Nothing in this filter</strong><button class="btn" type="button" data-act="all">Show all jobs</button></div>`);
     return;
   }
 
@@ -1013,7 +1030,7 @@ function render(keepScroll) {
     </div>`;
   }).join("");
 
-  gantt.innerHTML = `<div class="grid" style="width:calc(var(--left-w) + ${W}px)">
+  gantt.innerHTML = `<div class="ov-spacer"></div><div class="grid" style="width:calc(var(--left-w) + ${W}px)">
     <div class="row head"><div class="left"><span>Jobs</span><span class="n">${list.length}</span></div><div class="track" style="width:${W}px"><div class="days">${head}</div></div></div>
     <div class="cols" style="left:var(--left-w);width:${W}px">${cols}</div>
     ${rows}
@@ -1442,10 +1459,10 @@ function jumpToJob(id) {
   hiJob = id;
   render(true);
   const row = gantt.querySelector(`.row[data-job="${id}"]`); if (!row) return;
-  const head = gantt.querySelector(".row.head"), hh = head ? head.offsetHeight : 0;
+  const head = gantt.querySelector(".row.head"), hh = (head ? head.offsetHeight : 0) + chromeCover();
   const next = sortedBars(j).find(b => !b.done) || sortedBars(j)[j.bars.length - 1];
   if (next) scrollToDay(toN(next.start));
-  const top = Math.max(0, row.offsetTop - hh - (gantt.clientHeight - hh - row.offsetHeight) / 2);
+  const top = Math.max(0, row.offsetTop + ovPx() - hh - (gantt.clientHeight - hh - row.offsetHeight) / 2);
   const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   gantt.scrollTo({ top, left: gantt.scrollLeft, behavior: smooth ? "smooth" : "auto" });
   row.classList.add("hi-pulse");
@@ -1558,28 +1575,45 @@ $("inboxStrip").addEventListener("click", openInbox);
 $("inboxBtn").addEventListener("click", openInbox);
 renderInboxStrip();
 
-/* Scrolling down the job list tucks the title bar away; scrolling up brings it back. */
-let lastY = 0, tuckAcc = 0, tuckLock = 0;
-function setTuck(on) {
-  if (document.body.classList.contains("tuck") === on) return;
-  tuckLock = Date.now() + 450;   // the list resizes as the bar hides or shows: ignore the scroll that causes
-  const top = document.querySelector(".top");
-  document.documentElement.style.setProperty("--top-h", (top.offsetHeight + 10) + "px");
-  if (on) { $("menu").hidden = true; }
-  document.body.classList.toggle("tuck", on);
+/* Scrolling the job list slides the title bar away at the speed of the finger, and scrolling back up
+   slides it back the same way. The bar floats over the chart, so the chart itself never changes size.
+   When the finger lets go halfway, the bar settles fully open or fully hidden. */
+const chrome = $("chrome"), topBar = document.querySelector(".top");
+let hide = 0, hideMax = 0, ov = 0, lastYc = 0, snapT = 0;
+const ovPx = () => ov;
+const chromeCover = () => ov - hide;   // how much of the chart's top the floating bar covers right now
+function setHide(v) {
+  hide = v;
+  chrome.style.transform = v ? `translateY(${-v}px)` : "";
+  gantt.style.setProperty("--hide", v + "px");
+  topBar.style.opacity = hideMax ? String(Math.max(0, 1 - v / hideMax * 1.4)) : "1";
+  topBar.style.pointerEvents = v > hideMax / 2 ? "none" : "";
+  if (v > 0) $("menu").hidden = true;
+}
+function layoutChrome() {
+  hideMax = topBar.offsetHeight + 10;
+  ov = Math.max(0, chrome.offsetHeight - (parseFloat(getComputedStyle(document.body).paddingTop) || 0));
+  gantt.style.setProperty("--ov", ov + "px");
+  setHide(Math.min(hide, hideMax, Math.max(0, gantt.scrollTop)));
+}
+function snapChrome() {
+  if (hide <= 0 || hide >= hideMax) return;
+  const target = hide > hideMax / 2 && lastYc >= hideMax ? hideMax : 0;
+  chrome.classList.add("snap"); gantt.classList.add("snap");
+  setHide(target);
+  setTimeout(() => { chrome.classList.remove("snap"); gantt.classList.remove("snap"); }, 240);
 }
 gantt.addEventListener("scroll", () => {
-  const max = gantt.scrollHeight - gantt.clientHeight;
-  const y = gantt.scrollTop, dy = y - lastY; lastY = y;
+  const max = Math.max(0, gantt.scrollHeight - gantt.clientHeight);
+  const y = Math.min(Math.max(gantt.scrollTop, 0), max);   // ignore the bounce past either end
+  const dy = y - lastYc; lastYc = y;
   if (!dy) return;
-  if (Date.now() < tuckLock) { tuckAcc = 0; return; }
-  if (y <= 0) { tuckAcc = 0; setTuck(false); return; }
-  if (y >= max - 40) { tuckAcc = 0; return; }   // bounce at the bottom: leave the bar as it is
-  if (Math.sign(dy) !== Math.sign(tuckAcc)) tuckAcc = 0;
-  tuckAcc += dy;
-  if (tuckAcc > 50) setTuck(true);
-  else if (tuckAcc < -90) setTuck(false);
+  chrome.classList.remove("snap"); gantt.classList.remove("snap");
+  setHide(Math.max(0, Math.min(hideMax, hide + dy, y)));
+  clearTimeout(snapT); snapT = setTimeout(snapChrome, 180);
 }, { passive: true });
+try { new ResizeObserver(layoutChrome).observe(chrome); } catch (e) { window.addEventListener("resize", layoutChrome); }
+layoutChrome();
 $("newBtn").addEventListener("click", openNew);
 $("sheetClose").addEventListener("click", closeSheet);
 scrim.addEventListener("click", closeSheet);
