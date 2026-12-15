@@ -1440,7 +1440,7 @@ gantt.addEventListener("pointercancel", e => { if (ptr && e.pointerId === ptr.id
 gantt.addEventListener("scroll", () => { if (ptr && ptr.mode === "pending") dropPtr(); }, { passive: true });
 // Once a bar is held, the finger moves the bar, not the calendar.
 gantt.addEventListener("touchmove", e => { if (ptr && ptr.mode === "drag") e.preventDefault(); }, { passive: false });
-gantt.addEventListener("contextmenu", e => { if (e.target.closest(".bar")) e.preventDefault(); });
+gantt.addEventListener("contextmenu", e => { if (!openFromMouse(e) && e.target.closest(".bar")) e.preventDefault(); });
 document.addEventListener("pointerdown", e => { if (edit && !gantt.contains(e.target)) exitEdit(); });
 
 /* ---------- events ---------- */
@@ -1456,8 +1456,22 @@ gantt.addEventListener("click", e => {
     if (!onBar) return;                         // tapping empty space just ends edit mode
   }
   const el = e.target.closest("[data-job]");
-  if (el) openJob(el.dataset.job, el.dataset.bar);
+  if (!el) return;
+  if (lastPtr === "mouse") highlightJob(el.dataset.job);   // computer: a click picks the job out; right-click or double-click opens it
+  else openJob(el.dataset.job, el.dataset.bar);
 });
+let lastPtr = "touch";
+gantt.addEventListener("pointerdown", e => { lastPtr = e.pointerType; }, true);
+function highlightJob(id) {
+  if (hiJob === id) return;
+  clearHi(); hiJob = id;
+  const row = gantt.querySelector(`.row[data-job="${id}"]`); if (row) row.classList.add("hi");
+}
+const openFromMouse = e => {
+  const el = e.target.closest("[data-job]"); if (!el || lastPtr !== "mouse") return false;
+  e.preventDefault(); highlightJob(el.dataset.job); openJob(el.dataset.job, el.dataset.bar); return true;
+};
+gantt.addEventListener("dblclick", openFromMouse);
 $("pills").addEventListener("click", e => {
   const b = e.target.closest("[data-filter]"); if (!b) return;
   prefs.filter = b.dataset.filter; savePrefs(); closePops(); render(true);
