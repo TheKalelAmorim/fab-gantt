@@ -472,7 +472,7 @@ textarea.json { width: 100%; min-height: 200px; font-family: var(--font-mono); f
     </div>
   </div>
   <div class="dd">
-    <button class="chip-btn" id="filterChip" type="button" aria-haspopup="true" aria-expanded="false"><span id="filterLbl">All jobs</span><span class="n" id="filterN"></span><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="chip-btn" id="filterChip" type="button" aria-haspopup="true" aria-expanded="false"><span id="filterLbl">All steps</span><span class="n" id="filterN"></span><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="pop" id="filterPop" hidden><div class="pills" id="pills" role="group" aria-label="Filter"></div></div>
   </div>
   <span class="spacer"></span>
@@ -551,13 +551,18 @@ const stageLabel = s => s === "done" ? "Complete" : (TYPES[s] ? TYPES[s].label :
 const stageColor = s => s === "done" ? "var(--muted)" : TYPES[s] && TYPES[s].color ? `var(${TYPES[s].color})` : "var(--muted)";
 const MATERIALS = ["Quartz", "Quartzite", "Granite", "Marble", "Dekton/Porcelain", "Other"];
 
+/* Filters keep every job on the chart and show only that kind of step on each row.
+   The count is how many jobs still have one of those steps to do. */
 const FILTERS = [
-  { id: "all", label: "All", test: () => true },
-  { id: "material", label: "Waiting on Material", test: j => j.stage === "wait_material" },
-  { id: "fab", label: "Fabrication", test: j => ["cutting", "wait_fab", "fabrication", "bs_fab"].includes(j.stage) },
-  { id: "install", label: "Installation", test: j => ["wait_install", "installation", "pickup", "bs_install", "bs_pickup"].includes(j.stage) },
-  { id: "invoice", label: "Invoicing", test: j => j.stage === "invoicing" }
+  { id: "all", label: "All", types: null },
+  { id: "material", label: "Waiting on Material", types: ["wait_material"] },
+  { id: "fab", label: "Fabrication", types: ["cutting", "wait_fab", "fabrication", "bs_fab"] },
+  { id: "install", label: "Installation", types: ["installation", "pickup", "bs_install", "bs_pickup"] },
+  { id: "invoice", label: "Invoicing", types: ["invoicing"] }
 ];
+FILTERS.forEach(f => { f.test = f.types ? j => j.bars.some(b => !b.done && f.types.includes(b.type)) : () => true; });
+const curFilter = () => FILTERS.find(x => x.id === prefs.filter) || FILTERS[0];
+const showBar = b => { const t = curFilter().types; return !t || t.includes(b.type); };
 
 /* ---------- dates: whole days as integers (days since 1970-01-01, UTC) ---------- */
 const DAY = 864e5;
@@ -874,7 +879,7 @@ function visibleJobs() {
     if (!ins.length) return [j.targetInstall ? toN(j.targetInstall) : 8e9, 0];
     return [Math.max(...ins.map(b => toN(b.start))), Math.min(...ins.map(b => toN(b.start)))];
   };
-  return jobs.filter(f.test).map(j => [j, key(j)]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1]).map(x => x[0]);
+  return jobs.map(j => [j, key(j)]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1]).map(x => x[0]);
 }
 
 function renderPills() {
@@ -884,7 +889,7 @@ function renderPills() {
   }).join("");
   $("viewLbl").textContent = { day: "Day", week: "Week", "2week": "2 Weeks" }[prefs.view];
   const cf = FILTERS.find(x => x.id === prefs.filter) || FILTERS[0];
-  $("filterLbl").textContent = cf.id === "all" ? "All jobs" : cf.label;
+  $("filterLbl").textContent = cf.id === "all" ? "All steps" : cf.label;
   $("filterN").textContent = jobs.filter(cf.test).length;
   $("filterChip").classList.toggle("on", cf.id !== "all");
   document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === prefs.view)));
@@ -924,8 +929,11 @@ function gapName(j, type) {
   return ["Waiting for " + TYPES[type].label, "Waiting"];
 }
 function gapsHTML(j, list) {
+  const fid = curFilter().id;
+  if (fid !== "all" && fid !== "material") return "";   // step filters show only their own steps
   return gapsOf(list).map(([a, z, type]) => {
     const x0 = (a - range.from) * dw + 2, w = (z - a + 1) * dw - 4, nm = gapName(j, type);
+    if (fid === "material" && nm[0] !== "Waiting for Material") return "";
     return `<span class="bar wait gap" style="left:${x0}px;width:${Math.max(w, 6)}px" aria-hidden="true"><span class="lbl">${w >= 130 ? nm[0] : w >= 64 ? nm[1] : ""}</span></span>`;
   }).join("");
 }
@@ -978,7 +986,7 @@ function render(keepScroll) {
 
   const rows = list.map(j => {
     const risk = riskOf(j);
-    const sb = sortedBars(j), slot = slotsOf(sb);
+    const sb = sortedBars(j).filter(showBar), slot = slotsOf(sb);
     const bars = sb.map(b => {
       const s = toN(b.start) - range.from, e = toN(b.end) - range.from, sl = slot[b.id];
       const x0 = (s + sl.l) * dw + (sl.ls ? 1 : 2), x1 = (e + sl.r) * dw - (sl.rs ? 1 : 2);
