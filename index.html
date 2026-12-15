@@ -349,6 +349,16 @@ body { position: relative; }
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 @media (min-width: 900px) {
+  .sheet.full { left: 0; width: auto; animation: none; }
+  .sheet.full .sheet-body { width: 100%; max-width: 1100px; margin: 0 auto; padding-top: 22px; gap: 22px; }
+  .sheet.full .db-grid { grid-template-columns: repeat(4, 1fr) !important; }
+  .sheet.full .db-grid.pend3 { grid-template-columns: repeat(3, 1fr) !important; }
+  .sheet.full .db-tile.big { grid-column: span 2; }
+  .sheet.full .db-tile .v { font-size: 2rem; }
+  .sheet.full .db-tile.big .v { font-size: 2.6rem; }
+  .sheet.full .db-table { font-size: 1rem; }
+}
+@media (min-width: 900px) {
   .sheet { left: auto; top: 0; width: 440px; max-height: none; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); box-shadow: -10px 0 40px rgba(0, 0, 0, 0.2); }
 }
 .sheet-head {
@@ -394,6 +404,7 @@ body { position: relative; }
 .who { flex: none; font-family: var(--font-mono); font-size: 0.66rem; font-weight: 600; padding: 0 5px; border-radius: 6px; background: rgba(0, 0, 0, 0.2); line-height: 1.55; pointer-events: none; }
 .barrow .whosel { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
 .barrow .whosel select { flex: 1; min-height: 38px; border: 1px solid var(--line); background: var(--surface-2); border-radius: 9px; padding: 0 8px; min-width: 0; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.barrow .whosel .tm-chips { flex: 1; }
 .barrow .whosel .hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .tm-row { border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 .tm-top { display: flex; gap: 8px; align-items: center; }
@@ -812,7 +823,7 @@ function normalize(j) {
     materialArrived: !!j.materialArrived,
     slabRefs: Array.isArray(j.slabRefs) ? j.slabRefs : [],
     bars: Array.isArray(j.bars) ? j.bars.filter(b => b && TYPES[b.type] && !TYPES[b.type].wait && isDate(b.start) && isDate(b.end)).map(b => ({
-      id: b.id || uid("b"), type: b.type, start: b.start, end: b.end < b.start ? b.start : b.end, done: !!b.done, ...(b.who ? { who: String(b.who) } : {})
+      id: b.id || uid("b"), type: b.type, start: b.start, end: b.end < b.start ? b.start : b.end, done: !!b.done, ...(Array.isArray(b.who) ? { who: b.who.map(String) } : b.who ? { who: String(b.who) } : {})
     })) : [],
     createdAt: j.createdAt || new Date().toISOString()
   };
@@ -1046,7 +1057,7 @@ function render(keepScroll) {
       const s = toN(b.start) - range.from, e = toN(b.end) - range.from, sl = slot[b.id];
       const x0 = (s + sl.l) * dw + (sl.ls ? 1 : 2), x1 = (e + sl.r) * dw - (sl.rs ? 1 : 2);
       const w = x1 - x0;
-      const t2 = TYPES[b.type], wh = whoFor(b);
+      const t2 = TYPES[b.type], whl = whoList(b), wh = whl.length ? { label: whl.map(x => x.label).join(" & "), short: whl.map(x => x.short).join("/") } : null;
       const ed = edit && edit.bar === b.id;
       const cls = ["bar", t2.wait ? "wait" : "", b.type === "fabrication" || b.type === "bs_fab" ? "fab" : "", b.done ? "done" : "", ed ? "editing" : "", ed && w < 44 ? "narrow" : ""].join(" ");
       const style = `left:${x0}px;width:${Math.max(w, 6)}px;${t2.color ? `--bc:var(${t2.color})` : ""}`;
@@ -1089,6 +1100,7 @@ let openJobId = null, sheetMode = null;
 
 function openSheet(mode, title) {
   sheetMode = mode;
+  sheet.classList.toggle("full", mode === "stats");
   $("sheetTitle").textContent = title;
   sheet.hidden = false; scrim.hidden = false;
   $("menu").hidden = true;
@@ -2125,24 +2137,35 @@ function candidates(type) {
   if (role === "crew") return team.crews.filter(c => c.members.length || c.name).map(crewOpt);
   return team.people.filter(x => x.roles.includes(role)).map(x => ({ id: x.id, label: x.name, short: initials(x.name) }));
 }
-/* The person or crew doing a step, or null. */
-function whoFor(b) {
-  const c = candidates(b.type); if (!c.length || b.who === "none") return null;
-  return c.find(x => x.id === b.who) || (c.length === 1 ? c[0] : null);
+/* Who is doing a step: a list (a big job can be split between fabricators). b.who is one id or a list of ids;
+   "none" means nobody picked. With only one person (or crew) who can do the step, it's theirs. */
+const whoIds = b => Array.isArray(b.who) ? b.who : b.who && b.who !== "none" ? [b.who] : [];
+function whoList(b) {
+  const c = candidates(b.type); if (!c.length || b.who === "none") return [];
+  const ids = whoIds(b), picked = c.filter(x => ids.includes(x.id));
+  if (picked.length) return picked;
+  return !ids.length && c.length === 1 ? [c[0]] : [];
 }
 function worksOn(pid, b) {
-  const w = whoFor(b); if (!w) return false;
-  if (w.id === pid) return true;
-  const crew = team.crews.find(c => c.id === w.id);
-  return !!crew && crew.members.includes(pid);
+  return whoList(b).some(w => w.id === pid || (team.crews.find(c => c.id === w.id) || { members: [] }).members.includes(pid));
 }
 function whoSelect(b) {
-  const role = ROLE_OF[b.type], c = candidates(b.type), cur = whoFor(b);
-  const lbl = role === "crew" ? "Crew" : role === "cutter" ? "Cutter" : "Fabricator";
+  const role = ROLE_OF[b.type], c = candidates(b.type), cur = whoList(b).map(x => x.id);
+  const lbl = role === "crew" ? "Crew" : role === "cutter" ? "Cutter" : "Fabricators";
   if (!c.length) return `<div class="whosel">${lbl} <span class="hint">Add your team in ⋯ → Team</span></div>`;
-  const opts = `<option value="none"${cur ? "" : " selected"}>Not set</option>` + c.map(x => `<option value="${esc(x.id)}"${cur && cur.id === x.id ? " selected" : ""}>${esc(x.label)}</option>`).join("");
-  return `<label class="whosel">${lbl}<select data-who="${b.id}">${opts}</select></label>`;
+  const split = cur.length > 1 && role !== "crew" ? `<span class="hint">sq ft split ${cur.length} ways</span>` : "";
+  return `<div class="whosel">${lbl}<span class="tm-chips">${c.map(x => `<button type="button" class="pill-btn" data-whot="${b.id}|${esc(x.id)}" aria-pressed="${cur.includes(x.id)}">${esc(x.label)}</button>`).join("")}${split}</span></div>`;
 }
+body.addEventListener("click", e => {
+  if (sheetMode !== "job") return;
+  const t = e.target.closest("[data-whot]"); if (!t) return;
+  const j = currentJob(); if (!j) return;
+  const [bid, id] = t.dataset.whot.split("|"), b = j.bars.find(x => x.id === bid); if (!b) return;
+  let ids = whoList(b).map(x => x.id);
+  ids = ids.includes(id) ? ids.filter(x => x !== id) : ids.concat(id);
+  b.who = !ids.length ? "none" : ids.length === 1 ? ids[0] : ids;
+  commit(true);
+});
 function saveTeam(push) {
   try { localStorage.setItem(TEAM, JSON.stringify(team)); } catch (e) {}
   render(true);
@@ -2262,11 +2285,13 @@ function renderDashboard() {
   for (const j of jobs) for (const b of j.bars) {
     const k = b.type === "cutting" ? "cut" : b.type === "fabrication" ? "fab" : b.type === "installation" ? "inst" : null;
     if (!k || !j.sqft || !inMonth(toN(b.end), ym)) continue;
-    const w = whoFor(b);
-    if (!w) { un[k] += j.sqft; continue; }
-    const crew = team.crews.find(c => c.id === w.id);
-    const ids = crew ? crew.members : [w.id];
-    ids.forEach(id => { const r = row(id); if (r) r[k] += j.sqft; });
+    const ws = whoList(b);
+    if (!ws.length) { un[k] += j.sqft; continue; }
+    const share = j.sqft / ws.length;   // a step split between people: each gets an equal part
+    ws.forEach(w => {
+      const crew = team.crews.find(c => c.id === w.id);
+      (crew ? crew.members : [w.id]).forEach(id => { const r = row(id); if (r) r[k] += share; });   // a crew works together: each member gets the crew's part
+    });
   }
   const cell = v => v ? sf(v) : `<span class="mut">–</span>`;
   const teamRows = rows.map(r => `<tr><td>${esc(r.name)}</td><td>${cell(r.cut)}</td><td>${cell(r.fab)}</td><td>${cell(r.inst)}</td></tr>`).join("")
@@ -2280,7 +2305,7 @@ function renderDashboard() {
       <div class="db-tile"><span class="k">Avg job length</span><span class="v">${avgAll === null ? "–" : avgAll + "d"}</span><span class="s">first step to last install${avgMonth !== null && avgMonth !== avgAll ? ` · ${avgMonth}d for jobs finished ${thisMonth ? "this month" : "that month"}` : ""}</span></div>
     </div>
     <div class="ci-sec"><span class="sec-title">Pending now</span>
-      <div class="db-grid" style="grid-template-columns:1fr 1fr 1fr">${pend.map(([k, c, l]) => `<div class="db-tile pend" style="--pc:${c}"><span class="v">${l.length}</span><span class="s">${esc(k)}</span></div>`).join("")}</div>
+      <div class="db-grid pend3" style="grid-template-columns:1fr 1fr 1fr">${pend.map(([k, c, l]) => `<div class="db-tile pend" style="--pc:${c}"><span class="v">${l.length}</span><span class="s">${esc(k)}</span></div>`).join("")}</div>
     </div>
     <div class="ci-sec"><span class="sec-title">Team square feet · ${esc(monthName)}</span>
       ${rows.length ? `<table class="db-table"><thead><tr><th>Person</th><th>Cut</th><th>Fab</th><th>Install</th></tr></thead><tbody>${teamRows}</tbody></table>`
