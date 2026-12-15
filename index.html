@@ -1263,7 +1263,7 @@ gantt.addEventListener("pointerdown", e => {
   if (!b) return;
   const s0 = toN(b.start), e0 = toN(b.end);
   const follow = followersOf(j, b);
-  ptr = { id: e.pointerId, el, j, b, x0: e.clientX, y0: e.clientY, s0, e0, s: s0, e: e0, d: 0, follow, kind: "move", mode: "pending", held: false, moved: false, timer: 0 };
+  ptr = { id: e.pointerId, el, j, b, x0: e.clientX, y0: e.clientY, sl0: gantt.scrollLeft, cx: e.clientX, s0, e0, s: s0, e: e0, d: 0, follow, kind: "move", mode: "pending", held: false, moved: false, timer: 0 };
   if (edit && edit.bar === b.id) {
     const h = e.target.closest(".hdl");
     ptr.kind = h ? (h.classList.contains("l") ? "start" : "end") : "move";
@@ -1299,6 +1299,13 @@ gantt.addEventListener("pointermove", e => {
   }
   if (!ptr.moved && Math.abs(dx) < SLOP) return;
   ptr.moved = true; ptr.el.classList.add("dragging");
+  ptr.cx = e.clientX;
+  dragTo(e.clientX);
+  if (ptr.mouse) edgeScroll();
+});
+/* Where the bar lands for a pointer at clientX, counting any sideways scroll since the drag began. */
+function dragTo(clientX) {
+  const dx = clientX - ptr.x0 + (gantt.scrollLeft - ptr.sl0);
   const d = Math.round(dx / dw);
   let s = ptr.s0, en = ptr.e0;
   if (ptr.kind === "move") { s += d; en += d; }
@@ -1307,7 +1314,30 @@ gantt.addEventListener("pointermove", e => {
   ptr.s = s; ptr.e = en;
   ptr.d = ptr.kind === "move" ? s - ptr.s0 : ptr.kind === "end" ? en - ptr.e0 : 0;
   placeBar(ptr.el, s, en); placeFollowers(ptr); showTip(ptr.el, s, en);
-});
+}
+/* On a computer, dragging a bar near the left or right edge of the chart scrolls it slowly that way. */
+const EDGE_ZONE = 70, EDGE_MAX = 5;   // px from the edge where scrolling starts; top speed in px per frame
+let edgeRAF = 0;
+function edgeScroll() {
+  if (edgeRAF) return;
+  const step = () => {
+    edgeRAF = 0;
+    if (!ptr || ptr.mode !== "drag" || !ptr.moved) return;
+    const r = gantt.getBoundingClientRect();
+    const leftW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--left-w")) || 108;
+    const lo = r.left + leftW, hi = r.right;
+    let v = 0;
+    if (ptr.cx < lo + EDGE_ZONE) v = -EDGE_MAX * Math.min(1, (lo + EDGE_ZONE - ptr.cx) / EDGE_ZONE);
+    else if (ptr.cx > hi - EDGE_ZONE) v = EDGE_MAX * Math.min(1, (ptr.cx - (hi - EDGE_ZONE)) / EDGE_ZONE);
+    if (!v) return;
+    const before = gantt.scrollLeft;
+    gantt.scrollLeft += v;
+    if (gantt.scrollLeft === before) return;   // reached the end of the chart
+    dragTo(ptr.cx);
+    edgeRAF = requestAnimationFrame(step);
+  };
+  edgeRAF = requestAnimationFrame(step);
+}
 gantt.addEventListener("pointerup", e => {
   if (!ptr || e.pointerId !== ptr.id) return;
   const p = ptr; ptr = null; clearTimeout(p.timer);
