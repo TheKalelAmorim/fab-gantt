@@ -1440,7 +1440,9 @@ gantt.addEventListener("pointercancel", e => { if (ptr && e.pointerId === ptr.id
 gantt.addEventListener("scroll", () => { if (ptr && ptr.mode === "pending") dropPtr(); }, { passive: true });
 // Once a bar is held, the finger moves the bar, not the calendar.
 gantt.addEventListener("touchmove", e => { if (ptr && ptr.mode === "drag") e.preventDefault(); }, { passive: false });
-gantt.addEventListener("contextmenu", e => { if (!openFromMouse(e) && e.target.closest(".bar")) e.preventDefault(); });
+gantt.addEventListener("contextmenu", e => { openFromMouse(e); });
+// No browser right-click menu anywhere in the app, except in boxes you type into (so copy and paste still work).
+document.addEventListener("contextmenu", e => { if (!e.target.closest("input, textarea, select, [contenteditable]")) e.preventDefault(); });
 document.addEventListener("pointerdown", e => { if (edit && !gantt.contains(e.target)) exitEdit(); });
 
 /* ---------- events ---------- */
