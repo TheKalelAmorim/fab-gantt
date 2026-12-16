@@ -1980,12 +1980,21 @@ gantt.addEventListener("touchmove", e => {
 gantt.addEventListener("touchend", e => { if (e.touches.length < 2) pinch = null; });
 let wheelAcc = 0, wheelT = 0;
 gantt.addEventListener("wheel", e => {
-  if (!e.ctrlKey) return;   // trackpad pinch on a computer
+  if (!e.ctrlKey && !e.metaKey) return;   // trackpad pinch, or Command + scroll wheel, on a computer
   e.preventDefault();
   wheelAcc += e.deltaY; clearTimeout(wheelT); wheelT = setTimeout(() => { wheelAcc = 0; }, 250);
   if (wheelAcc < -40) { zoomView(-1, e.clientX); wheelAcc = 0; }
   else if (wheelAcc > 40) { zoomView(1, e.clientX); wheelAcc = 0; }
 }, { passive: false });
+// Command + / Command − (Ctrl on Windows): day ↔ week ↔ 2 weeks instead of the browser's page zoom.
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const k = e.key; if (k !== "=" && k !== "+" && k !== "-" && k !== "_") return;
+  const t = e.target; if (t && t.closest && t.closest("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  const r = gantt.getBoundingClientRect();
+  zoomView(k === "-" || k === "_" ? 1 : -1, r.left + r.width / 2);
+});
 
 /* ---------- online sync: each job is one document in the "jobs" collection ----------
    This device's copy stays in localStorage too, so the page opens fast and works offline. */
